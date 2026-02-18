@@ -4,8 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"sync"
-	"time"
 
 	"golang.org/x/time/rate"
 )
@@ -16,7 +16,7 @@ type Job struct {
 	Rate         *rate.Limiter
 	Runner       *Runner
 	ErrorCounter int
-	Done         int
+	Attempts     int
 	Total        int
 	Running      bool
 	queue        []QueueJob
@@ -30,10 +30,14 @@ type QueueJob struct {
 func NewJob(config *Config) *Job {
 	var job Job
 
-	job.Rate = rate.NewLimiter(rate.Every(time.Second), int(config.Rate))
-	job.Running = false
+	if config.Rate <= 0 {
+		job.Rate = rate.NewLimiter(rate.Inf, 0)
+	} else {
+		job.Rate = rate.NewLimiter(rate.Limit(config.Rate), config.Rate)
+	}
+	job.Running = true
 	job.Config = config
-	job.Done = 0
+	job.Attempts = 0
 	job.Total = 0
 	job.ErrorCounter = 0
 	job.queue = make([]QueueJob, 0)
@@ -41,7 +45,7 @@ func NewJob(config *Config) *Job {
 	return &job
 }
 
-func (job *Job) RateLimit(ctx context.Context, URL string) error {
+func (job *Job) RateLimit(ctx context.Context, task QueueJob) error {
 	if job.checkError() {
 		return errors.New("Hit maximum error rate")
 	}
@@ -50,12 +54,14 @@ func (job *Job) RateLimit(ctx context.Context, URL string) error {
 		return err
 	}
 
-	resp, err := job.Runner.Fetch(URL)
+	job.addAttempt()
+	resp, err := job.Runner.Fetch(task.URL, task.Payload)
 	if err != nil {
+		job.addError()
 		return err
 	}
 
-	if resp.StatusCode == 403 {
+	if resp.StatusCode >= http.StatusBadRequest {
 		job.addError()
 	}
 
@@ -71,7 +77,12 @@ func (job *Job) Start() error {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	job.Runner = NewRunner(job.Config)
+	runner, err := NewRunner(job.Config)
+	if err != nil {
+		return err
+	}
+	job.Runner = runner
+	defer job.Runner.Close()
 	threads := make(chan QueueJob, job.Config.Threads)
 
 	for i := 0; i < job.Config.Threads; i++ {
@@ -83,7 +94,7 @@ func (job *Job) Start() error {
 				case <-ctx.Done():
 					return
 				default:
-					if err := job.RateLimit(ctx, task.URL); err != nil {
+					if err := job.RateLimit(ctx, task); err != nil {
 						// Avoid spamming context errors with all the threads
 						if err != context.Canceled {
 							fmt.Printf("[-] Error: %v\n", err)
@@ -91,21 +102,12 @@ func (job *Job) Start() error {
 						job.stop(cancel)
 						return
 					}
-					job.addDone()
 				}
 			}
 		}()
 	}
 
 	for _, tasks := range job.queue {
-		if !job.Runner.Ready {
-			if err := job.Runner.CheckReady(tasks.URL); err == nil {
-				job.start()
-			} else {
-				return err
-			}
-		}
-
 		if !job.Running {
 			break
 		}
@@ -128,17 +130,14 @@ func (job *Job) Queue(URL string, payload string) {
 }
 
 func (job *Job) checkError() bool {
-	if job.Done > 50 && job.Config.StopError && (float64(job.ErrorCounter)/float64(job.Done) > 0.75) {
-		return true
-	}
-	return false
-}
-
-func (job *Job) start() {
 	job.Mutex.Lock()
 	defer job.Mutex.Unlock()
-	job.Running = true
-	job.Runner.Ready = true
+	if job.Attempts > 50 && job.Config.StopError {
+		if (float64(job.ErrorCounter) / float64(job.Attempts)) > 0.75 {
+			return true
+		}
+	}
+	return false
 }
 
 func (job *Job) stop(cancel context.CancelFunc) {
@@ -148,10 +147,10 @@ func (job *Job) stop(cancel context.CancelFunc) {
 	cancel()
 }
 
-func (job *Job) addDone() {
+func (job *Job) addAttempt() {
 	job.Mutex.Lock()
 	defer job.Mutex.Unlock()
-	job.Done++
+	job.Attempts++
 }
 
 func (job *Job) addError() {

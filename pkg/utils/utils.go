@@ -1,7 +1,6 @@
 package utils
 
 import (
-	"fmt"
 	"net/url"
 	"strings"
 )
@@ -41,41 +40,25 @@ func ParsePath(URL string) (int, string, error) {
 
 func CheckURL(URL string) (string, error) {
 	u, err := url.Parse(URL)
-	if u.Scheme != "http" && u.Scheme != "https" {
-		URL = "https://" + URL
-	}
-
-	_, path, err := ParsePath(URL)
-	fmt.Printf("%s%s\n", URL, path)
-
-	return URL, err
-}
-
-func InsertParams(URL string, params string) (string, error) {
-	var err error
-
-	if len(params) <= 0 {
-		return "", err
-	}
-
-	query, err := url.ParseQuery(params)
 	if err != nil {
 		return "", err
 	}
-
-	done := make(map[string][]string, len(query))
-	for k, v := range query {
-		done[k] = v
-	}
-
-	val := url.Values{}
-	for k := range done {
-		for _, value := range query {
-			fmt.Printf("%s %s\n", k, value)
-			val.Set(value[0], "")
+	if u.Scheme != "http" && u.Scheme != "https" {
+		URL = "https://" + URL
+		u, err = url.Parse(URL)
+		if err != nil {
+			return "", err
 		}
 	}
-	return "", nil
+
+	u.RawQuery = ""
+	u.Fragment = ""
+	_, path, err := ParsePath(u.String())
+	if err != nil {
+		return "", err
+	}
+	u.Path = path
+	return u.String(), nil
 }
 
 func Trim(s, suffix string) string {

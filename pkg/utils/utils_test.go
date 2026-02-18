@@ -36,33 +36,6 @@ func TestParsePath(t *testing.T) {
 	}
 }
 
-func TestInsertParams(t *testing.T) {
-	type args struct {
-		URL    string
-		params string
-	}
-	tests := []struct {
-		name    string
-		args    args
-		want    string
-		wantErr bool
-	}{
-		// TODO: Add test cases.
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got, err := InsertParams(tt.args.URL, tt.args.params)
-			if (err != nil) != tt.wantErr {
-				t.Errorf("InsertParams() error = %v, wantErr %v", err, tt.wantErr)
-				return
-			}
-			if got != tt.want {
-				t.Errorf("InsertParams() = %v, want %v", got, tt.want)
-			}
-		})
-	}
-}
-
 func TestTrim(t *testing.T) {
 	type args struct {
 		s      string

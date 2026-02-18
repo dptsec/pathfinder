@@ -17,11 +17,13 @@ type Response struct {
 	Headers    http.Header
 	Cookies    []string
 	Request    string
+	Payload    string
+	Baseline   *Response
 }
 
 var defaultHeaders = []string{"Content-Type", "Server", "X-Powered-By", "Location"}
 
-func NewResponse(resp *http.Response, runner *Runner, request string) Response {
+func NewResponse(resp *http.Response, runner *Runner, request, payload string) Response {
 	var response Response
 
 	response.Runner = runner
@@ -30,10 +32,10 @@ func NewResponse(resp *http.Response, runner *Runner, request string) Response {
 	response.Headers = resp.Header
 	response.Words = 0
 	response.Body, _ = ioutil.ReadAll(resp.Body)
+	response.Payload = payload
 	for _, c := range resp.Cookies() {
 		response.Cookies = append(response.Cookies, c.Name)
 	}
-	resp.Body.Close()
 
 	return response
 }
@@ -44,13 +46,17 @@ func (resp *Response) ParseBody() bool {
 		return false
 	}
 
-	resp.Words = len(strings.Split(body, " "))
+	resp.Words = len(strings.Fields(body))
 	return true
 }
 
 func (resp *Response) Distance() int {
-	if len(string(resp.Body)) > 0 && len(string(resp.Runner.Base.Body)) > 0 {
-		return levenshtein.ComputeDistance(string(resp.Body), string(resp.Runner.Base.Body))
+	if resp == nil || resp.Baseline == nil {
+		return -1
+	}
+
+	if len(resp.Body) > 0 && len(resp.Baseline.Body) > 0 {
+		return levenshtein.ComputeDistance(string(resp.Body), string(resp.Baseline.Body))
 	}
 
 	return -1
@@ -71,25 +77,35 @@ func CookieDifference(a, b []string) []string {
 }
 
 func (resp *Response) Compare() {
-	var msg string
+	var msg strings.Builder
 	confidence := 0
-	base := resp.Runner.Base
+	base := resp.Baseline
 
 	if base == nil || resp == nil {
 		return
 	}
 
 	if base.StatusCode != resp.StatusCode {
-		msg += fmt.Sprintf("[*] StatusCode mismatch:\n\t%d != %d\n", base.StatusCode, resp.StatusCode)
+		msg.WriteString(fmt.Sprintf("[*] StatusCode mismatch:\n\t%d != %d\n", base.StatusCode, resp.StatusCode))
 		confidence++
 	}
 
-	if resp.ParseBody() {
-		if resp.Words != resp.Runner.Base.Words {
-			msg += fmt.Sprintf("[*] Levenshtein distance:\n\t%d\n", resp.Distance())
-			msg += fmt.Sprintf("[*] Word count:\n\t%d != %d\n", resp.Words, resp.Runner.Base.Words)
-			confidence++
-		}
+	resp.ParseBody()
+	base.ParseBody()
+
+	if distance := resp.Distance(); distance > 0 {
+		msg.WriteString(fmt.Sprintf("[*] Levenshtein distance:\n\t%d\n", distance))
+		confidence++
+	}
+
+	if resp.Words != base.Words {
+		msg.WriteString(fmt.Sprintf("[*] Word count:\n\t%d != %d\n", resp.Words, base.Words))
+		confidence++
+	}
+
+	if len(resp.Body) != len(base.Body) {
+		msg.WriteString(fmt.Sprintf("[*] Body length:\n\t%d != %d bytes\n", len(resp.Body), len(base.Body)))
+		confidence++
 	}
 
 	for _, h := range defaultHeaders {
@@ -102,26 +118,29 @@ func (resp *Response) Compare() {
 
 		if baseHeaders != currHeaders {
 			confidence++
-			msg += fmt.Sprintf("[*] Header mismatch: %s\n\t%s != %s\n", h, baseHeaders, currHeaders)
+			msg.WriteString(fmt.Sprintf("[*] Header mismatch: %s\n\t%s != %s\n", h, baseHeaders, currHeaders))
 		}
 	}
 
 	baseDiff := CookieDifference(base.Cookies, resp.Cookies)
 	currDiff := CookieDifference(resp.Cookies, base.Cookies)
 	if len(baseDiff) > 0 {
-		msg += fmt.Sprintf("[*] Cookie mismatch (missing):\n\t%v\n", baseDiff)
+		msg.WriteString(fmt.Sprintf("[*] Cookie mismatch (missing):\n\t%v\n", baseDiff))
 		confidence++
 	}
 	if len(currDiff) > 0 {
-		msg += fmt.Sprintf("[*] Cookie mismatch (has new):\n\t%v\n", currDiff)
+		msg.WriteString(fmt.Sprintf("[*] Cookie mismatch (has new):\n\t%v\n", currDiff))
 		confidence++
 	}
 
+	summary := msg.String()
+	if resp.Runner.Config.Verbose && summary != "" {
+		fmt.Printf("%s", summary)
+	}
+
 	if confidence >= resp.Runner.Config.Confidence {
-		if resp.Runner.Config.Verbose {
-			fmt.Printf("%s\n", msg)
-		}
-		fmt.Printf("[*] Potential hit: %s\n\n", resp.Request)
+		fmt.Printf("[*] Potential hit (%s): %s\n\n", resp.Payload, resp.Request)
+		resp.Runner.reportHit(resp.Payload, resp.Request, summary)
 	}
 
 	return

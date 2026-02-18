@@ -2,6 +2,7 @@ package pathfinder
 
 import (
 	"fmt"
+	"net/url"
 	"strings"
 
 	"github.com/dptsec/pathfinder/pkg/utils"
@@ -12,6 +13,11 @@ type Payload struct {
 	Path        string
 	Padding     string
 	MinLevel    int
+}
+
+type PayloadRequest struct {
+	URL         string
+	Description string
 }
 
 var Payloads = []Payload{
@@ -56,35 +62,45 @@ var Payloads = []Payload{
 	*/
 }
 
-func CreatePayloads(URL string) []string {
-	var p []string
+func CreatePayloads(URL string) []PayloadRequest {
+	var payloads []PayloadRequest
 
 	levels, _, err := utils.ParsePath(URL)
 	if err != nil {
 		fmt.Printf("[-] CreatePayloads: %v\n", err)
-		return p
+		return payloads
 	}
 
-	//	fmt.Printf("%s -> %s: %d levels\n", URL, path, levels)
-	for c := range Payloads {
-		if levels < Payloads[c].MinLevel {
+	parsed, err := url.Parse(URL)
+	if err != nil {
+		fmt.Printf("[-] CreatePayloads url.Parse: %v\n", err)
+		return payloads
+	}
+
+	base := fmt.Sprintf("%s://%s%s", parsed.Scheme, parsed.Host, parsed.Path)
+	for _, payload := range Payloads {
+		if levels < payload.MinLevel {
 			continue
 		}
 
-		current := URL
-		if strings.HasPrefix(Payloads[c].Path, "/") {
-			current = utils.Trim(URL, "/")
+		segments := 1
+		if levels > 1 {
+			segments = levels - 1
 		}
 
-		if levels == 1 {
-			current += Payloads[c].Path
-		} else {
-			current += Payloads[c].Path + strings.Repeat(Payloads[c].Padding, levels-2)
+		current := base
+		if strings.HasPrefix(payload.Path, "/") {
+			current = utils.Trim(base, "/")
+		}
+
+		current += payload.Path
+		if segments > 1 {
+			current += strings.Repeat(payload.Padding, segments-1)
 		}
 
 		current = utils.Add(current, "/")
-		p = append(p, current)
+		payloads = append(payloads, PayloadRequest{URL: current, Description: payload.Description})
 	}
 
-	return p
+	return payloads
 }

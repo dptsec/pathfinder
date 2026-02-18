@@ -20,17 +20,16 @@ $ go build
 
 ## Usage
 
-pathfinder accepts input from `stdin` with 1 URL per line. 
+pathfinder accepts input from `stdin` with 1 URL per line.
 
-Input should be prepared beforehand with `awk -F '?' '{print $1}' | sed 's![^/]*$!!' | sort -u` to remove files and parameters.
-*This will be fixed in a future version so no preparation will be required beforehand.
+The tool automatically normalizes each URL (adds a scheme if missing, strips query parameters, and trims paths to the closest directory), so you can pipe raw crawler output without running `awk`/`sed` cleanup first.
 
 Any lines that have no `scheme` will have `https://` prepended:
 
 ```
 $ cat samples/input.txt
-http://nmap.scanme.org
-https://nmap.scanme.org
+http://nmap.scanme.org/search.php?q=ping
+https://nmap.scanme.org/images/logo.png
 $ cat samples/input.txt | pathfinder
 [*] Configuration:
 - Confidence cut-off:   3
@@ -52,10 +51,10 @@ $ cat samples/input.txt | pathfinder
 [*] Header mismatch: Content-Type
         text/html != text/html; charset=iso-8859-1
 
-[*] Potential hit: http://nmap.scanme.org/%2e%2e%2f
+[*] Potential hit (Generic path traversal): http://nmap.scanme.org/%2e%2e%2f
 ```
 
-An initial baseline request is sent to the first URL that will be used in further comparisons against the payloads.
+An initial baseline request is sent per host (and scheme) and reused for subsequent payloads so you can scan mixed host lists in a single run.
 
 ## Options
 
@@ -63,19 +62,18 @@ The following options can be specified on the command line:
 + `-C`: Specify cookie data in the form of "COOKIENAME=VALUE;"
 + `-T`: HTTP request timeout in seconds
 + `-c`: Confidence cut-off level for positive findings
-+ `-e`: Stop fuzzing when >=75% of requests have returned a 403 errors
++ `-e`: Stop fuzzing when >=75% of requests have returned errors (>=400 or transport failures)
 + `-m`: HTTP method to use
-+ `-o`: Output file for results
++ `-o`: Write all positive findings (with comparison details) to the specified file
 + `-p`: HTTP or SOCKS proxy for requests
 + `-r`: Rate-limit requests per second
 + `-t`: Number of concurrent threads
 + `-u`: User-Agent string
++ `-k`: Skip TLS certificate verification (disabled by default)
 + `-v`: Verbose mode - Show results of all confidence level checks
 
 ## TODO
 
-+ Add support for multiple hosts on input. Currently only 1 baseline is set for comparisons
-+ Output options
 + Better detection for traversals that aren't a result of path normalization
 + nginx alias traversal support with wordlist
 + Parameter fuzzing
