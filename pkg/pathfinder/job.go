@@ -20,6 +20,7 @@ type Job struct {
 	Total        int
 	Running      bool
 	queue        []QueueJob
+	seen         map[string]struct{}
 }
 
 type QueueJob struct {
@@ -41,6 +42,7 @@ func NewJob(config *Config) *Job {
 	job.Total = 0
 	job.ErrorCounter = 0
 	job.queue = make([]QueueJob, 0)
+	job.seen = make(map[string]struct{})
 
 	return &job
 }
@@ -117,16 +119,25 @@ func (job *Job) Start() error {
 
 	close(threads)
 	wg.Wait()
+	hits := 0
+	if job.Runner != nil {
+		hits = job.Runner.HitCount()
+	}
+	fmt.Printf("[*] Completed %d attempts (%d errors) - Findings: %d\n", job.Attempts, job.ErrorCounter, hits)
 	return nil
 }
 
 func (job *Job) Queue(URL string, payload string) {
 	var queue QueueJob
+	if _, exists := job.seen[URL]; exists {
+		return
+	}
 
 	queue.URL = URL
 	queue.Payload = payload
 	job.queue = append(job.queue, queue)
 	job.Total++
+	job.seen[URL] = struct{}{}
 }
 
 func (job *Job) checkError() bool {

@@ -23,7 +23,7 @@ func TestResponse_ParseBody(t *testing.T) {
 }
 
 func TestResponse_Distance(t *testing.T) {
-	runner := &Runner{Config: &Config{}}
+	runner := &Runner{Config: NewConfig()}
 	base := &Response{Body: []byte("aaaa"), Runner: runner}
 	resp := &Response{Body: []byte("aaab"), Runner: runner, Baseline: base}
 	if got := resp.Distance(); got != 1 {
@@ -41,7 +41,9 @@ func TestCookieDifference(t *testing.T) {
 }
 
 func TestResponse_Compare_WritesReport(t *testing.T) {
-	config := &Config{Confidence: 1, Verbose: true}
+	config := NewConfig()
+	config.Confidence = 1
+	config.Verbose = true
 	runner := &Runner{Config: config}
 	buf := &bufferCloser{}
 	runner.output = buf

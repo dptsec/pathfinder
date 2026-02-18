@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strings"
 	"sync"
 	"time"
 )
@@ -20,6 +21,8 @@ type Runner struct {
 	baseline  sync.RWMutex
 	output    io.WriteCloser
 	outputMu  sync.Mutex
+	hits      int
+	hitsMu    sync.Mutex
 }
 
 func NewRunner(config *Config) (*Runner, error) {
@@ -78,7 +81,12 @@ func (runner *Runner) Close() error {
 func (runner *Runner) doRequest(URL string) (*http.Response, context.CancelFunc, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(runner.Config.Timeout)*time.Second)
 
-	req, err := http.NewRequestWithContext(ctx, runner.Config.Method, URL, nil)
+	var body io.Reader
+	if len(runner.Config.Body) > 0 {
+		body = strings.NewReader(runner.Config.Body)
+	}
+
+	req, err := http.NewRequestWithContext(ctx, runner.Config.Method, URL, body)
 	if err != nil {
 		cancel()
 		return nil, nil, err
@@ -89,6 +97,12 @@ func (runner *Runner) doRequest(URL string) (*http.Response, context.CancelFunc,
 	}
 
 	req.Header.Set("User-Agent", runner.Config.UserAgent)
+	for key, values := range runner.Config.Headers {
+		req.Header.Del(key)
+		for _, value := range values {
+			req.Header.Add(key, value)
+		}
+	}
 
 	r, err := runner.Client.Do(req)
 	if err != nil {
@@ -159,6 +173,7 @@ func (runner *Runner) Fetch(URL, payload string) (*Response, error) {
 }
 
 func (runner *Runner) reportHit(payload, request, details string) {
+	runner.recordHit()
 	if runner.output == nil {
 		return
 	}
@@ -166,4 +181,16 @@ func (runner *Runner) reportHit(payload, request, details string) {
 	defer runner.outputMu.Unlock()
 	report := fmt.Sprintf("Payload: %s\nTarget: %s\n%s\n", payload, request, details)
 	_, _ = runner.output.Write([]byte(report))
+}
+
+func (runner *Runner) recordHit() {
+	runner.hitsMu.Lock()
+	defer runner.hitsMu.Unlock()
+	runner.hits++
+}
+
+func (runner *Runner) HitCount() int {
+	runner.hitsMu.Lock()
+	defer runner.hitsMu.Unlock()
+	return runner.hits
 }

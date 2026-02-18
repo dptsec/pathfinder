@@ -2,6 +2,9 @@ package pathfinder
 
 import (
 	"fmt"
+	"net/http"
+	"os"
+	"strings"
 )
 
 type Config struct {
@@ -17,10 +20,14 @@ type Config struct {
 	UserAgent     string
 	SkipTLSVerify bool
 	Verbose       bool
+	Headers       http.Header
+	Body          string
 }
 
 func NewConfig() *Config {
-	var config Config
+	config := Config{
+		Headers: make(http.Header),
+	}
 
 	return &config
 }
@@ -35,5 +42,24 @@ func (c *Config) Print() {
 	fmt.Printf("- Total threads:\t%d\n", c.Threads)
 	fmt.Printf("- HTTP User-Agent:\t%s\n", c.UserAgent)
 	fmt.Printf("- Skip TLS verify:\t%v\n", c.SkipTLSVerify)
+	fmt.Printf("- Custom headers:\t%d\n", len(c.Headers))
+	fmt.Printf("- Body enabled:\t%v\n", len(c.Body) > 0)
 	fmt.Printf("- Stop on errors:\t%v\n\n", c.StopError)
+}
+
+func (c *Config) Prepare() error {
+	if c.Headers == nil {
+		c.Headers = make(http.Header)
+	}
+
+	if strings.HasPrefix(c.Body, "@") {
+		path := strings.TrimPrefix(c.Body, "@")
+		contents, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		c.Body = string(contents)
+	}
+
+	return nil
 }
