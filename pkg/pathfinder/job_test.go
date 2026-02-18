@@ -32,3 +32,19 @@ func TestJob_checkErrorDisabled(t *testing.T) {
 		t.Fatalf("expected checkError to be false when StopError is disabled")
 	}
 }
+
+func TestJobQueueDedup(t *testing.T) {
+	config := NewConfig()
+	job := NewJob(config)
+
+	job.Queue("https://example.com/a", "payload-a")
+	job.Queue("https://example.com/a", "payload-b")
+	job.Queue("https://example.com/b", "payload-c")
+
+	if job.Total != 2 {
+		t.Fatalf("expected Total to be 2, got %d", job.Total)
+	}
+	if len(job.queue) != 2 {
+		t.Fatalf("expected queue length to be 2, got %d", len(job.queue))
+	}
+}

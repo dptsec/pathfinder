@@ -22,7 +22,7 @@ $ go build
 
 pathfinder accepts input from `stdin` with 1 URL per line.
 
-The tool automatically normalizes each URL (adds a scheme if missing, strips query parameters, and trims paths to the closest directory), so you can pipe raw crawler output without running `awk`/`sed` cleanup first.
+The tool automatically normalizes each URL (adds a scheme if missing, strips query parameters, and trims paths to the closest directory), de-duplicates normalized entries, and threads payload metadata all the way to the findings so you can pipe raw crawler output without running `awk`/`sed` cleanup first.
 
 Any lines that have no `scheme` will have `https://` prepended:
 
@@ -54,7 +54,7 @@ $ cat samples/input.txt | pathfinder
 [*] Potential hit (Generic path traversal): http://nmap.scanme.org/%2e%2e%2f
 ```
 
-An initial baseline request is sent per host (and scheme) and reused for subsequent payloads so you can scan mixed host lists in a single run.
+An initial baseline request is sent per host (and scheme) and reused for subsequent payloads so you can scan mixed host lists in a single run, and every execution ends with a summary showing total attempts, errors, and confirmed hits.
 
 ## Options
 
@@ -71,6 +71,8 @@ The following options can be specified on the command line:
 + `-u`: User-Agent string
 + `-k`: Skip TLS certificate verification (disabled by default)
 + `-v`: Verbose mode - Show results of all confidence level checks
++ `-H`: Custom header in `Key: Value` format (repeat flag to send multiple headers)
++ `-body`: HTTP request body (prefix with `@` to load from file)
 
 ## TODO
 
