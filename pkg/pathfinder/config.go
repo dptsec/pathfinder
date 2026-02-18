@@ -5,17 +5,18 @@ import (
 )
 
 type Config struct {
-	Confidence int
-	Cookie     string
-	Method     string
-	OutputFile string
-	ProxyURL   string
-	Rate       int
-	StopError  bool
-	Timeout    int
-	Threads    int
-	UserAgent  string
-	Verbose    bool
+	Confidence    int
+	Cookie        string
+	Method        string
+	OutputFile    string
+	ProxyURL      string
+	Rate          int
+	StopError     bool
+	Timeout       int
+	Threads       int
+	UserAgent     string
+	SkipTLSVerify bool
+	Verbose       bool
 }
 
 func NewConfig() *Config {
@@ -33,5 +34,6 @@ func (c *Config) Print() {
 	fmt.Printf("- Request timeout:\t%d seconds\n", c.Timeout)
 	fmt.Printf("- Total threads:\t%d\n", c.Threads)
 	fmt.Printf("- HTTP User-Agent:\t%s\n", c.UserAgent)
+	fmt.Printf("- Skip TLS verify:\t%v\n", c.SkipTLSVerify)
 	fmt.Printf("- Stop on errors:\t%v\n\n", c.StopError)
 }

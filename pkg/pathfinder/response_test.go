@@ -1,152 +1,75 @@
 package pathfinder
 
 import (
+	"bytes"
 	"net/http"
-	"reflect"
 	"testing"
 )
 
-func TestNewResponse(t *testing.T) {
-	type args struct {
-		resp    *http.Response
-		runner  *Runner
-		request string
-	}
-	tests := []struct {
-		name string
-		args args
-		want Response
-	}{
-		// TODO: Add test cases.
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := NewResponse(tt.args.resp, tt.args.runner, tt.args.request); !reflect.DeepEqual(got, tt.want) {
-				t.Errorf("NewResponse() = %v, want %v", got, tt.want)
-			}
-		})
-	}
+type bufferCloser struct {
+	bytes.Buffer
 }
 
+func (b *bufferCloser) Close() error { return nil }
+
 func TestResponse_ParseBody(t *testing.T) {
-	type fields struct {
-		Body       []byte
-		StatusCode int
-		Words      int
-		Runner     *Runner
-		Headers    http.Header
-		Cookies    []string
-		Request    string
+	resp := &Response{Body: []byte("one\ttwo  three\n"), Words: 0}
+	if !resp.ParseBody() {
+		t.Fatalf("ParseBody() returned false")
 	}
-	tests := []struct {
-		name   string
-		fields fields
-		want   bool
-	}{
-		// TODO: Add test cases.
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			resp := &Response{
-				Body:       tt.fields.Body,
-				StatusCode: tt.fields.StatusCode,
-				Words:      tt.fields.Words,
-				Runner:     tt.fields.Runner,
-				Headers:    tt.fields.Headers,
-				Cookies:    tt.fields.Cookies,
-				Request:    tt.fields.Request,
-			}
-			if got := resp.ParseBody(); got != tt.want {
-				t.Errorf("Response.ParseBody() = %v, want %v", got, tt.want)
-			}
-		})
+	if resp.Words != 3 {
+		t.Fatalf("expected 3 words, got %d", resp.Words)
 	}
 }
 
 func TestResponse_Distance(t *testing.T) {
-	type fields struct {
-		Body       []byte
-		StatusCode int
-		Words      int
-		Runner     *Runner
-		Headers    http.Header
-		Cookies    []string
-		Request    string
-	}
-	tests := []struct {
-		name   string
-		fields fields
-		want   int
-	}{
-		// TODO: Add test cases.
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			resp := &Response{
-				Body:       tt.fields.Body,
-				StatusCode: tt.fields.StatusCode,
-				Words:      tt.fields.Words,
-				Runner:     tt.fields.Runner,
-				Headers:    tt.fields.Headers,
-				Cookies:    tt.fields.Cookies,
-				Request:    tt.fields.Request,
-			}
-			if got := resp.Distance(); got != tt.want {
-				t.Errorf("Response.Distance() = %v, want %v", got, tt.want)
-			}
-		})
+	runner := &Runner{Config: &Config{}}
+	base := &Response{Body: []byte("aaaa"), Runner: runner}
+	resp := &Response{Body: []byte("aaab"), Runner: runner, Baseline: base}
+	if got := resp.Distance(); got != 1 {
+		t.Fatalf("Distance() = %d, want 1", got)
 	}
 }
 
 func TestCookieDifference(t *testing.T) {
-	type args struct {
-		a []string
-		b []string
-	}
-	tests := []struct {
-		name string
-		args args
-		want []string
-	}{
-		// TODO: Add test cases.
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := CookieDifference(tt.args.a, tt.args.b); !reflect.DeepEqual(got, tt.want) {
-				t.Errorf("CookieDifference() = %v, want %v", got, tt.want)
-			}
-		})
+	a := []string{"a", "b", "c"}
+	b := []string{"a", "c"}
+	diff := CookieDifference(a, b)
+	if len(diff) != 1 || diff[0] != "b" {
+		t.Fatalf("CookieDifference() = %v, want [b]", diff)
 	}
 }
 
-func TestResponse_Compare(t *testing.T) {
-	type fields struct {
-		Body       []byte
-		StatusCode int
-		Words      int
-		Runner     *Runner
-		Headers    http.Header
-		Cookies    []string
-		Request    string
+func TestResponse_Compare_WritesReport(t *testing.T) {
+	config := &Config{Confidence: 1, Verbose: true}
+	runner := &Runner{Config: config}
+	buf := &bufferCloser{}
+	runner.output = buf
+
+	base := &Response{
+		Body:       []byte("baseline body"),
+		StatusCode: http.StatusOK,
+		Headers:    http.Header{"Content-Type": []string{"text/plain"}},
+		Cookies:    []string{"session"},
 	}
-	tests := []struct {
-		name   string
-		fields fields
-	}{
-		// TODO: Add test cases.
+
+	resp := &Response{
+		Body:       []byte("different body"),
+		StatusCode: http.StatusForbidden,
+		Headers:    http.Header{"Content-Type": []string{"text/html"}},
+		Cookies:    []string{"session", "new"},
+		Runner:     runner,
+		Request:    "https://www.example.com/test",
+		Payload:    "Generic path traversal",
+		Baseline:   base,
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			resp := &Response{
-				Body:       tt.fields.Body,
-				StatusCode: tt.fields.StatusCode,
-				Words:      tt.fields.Words,
-				Runner:     tt.fields.Runner,
-				Headers:    tt.fields.Headers,
-				Cookies:    tt.fields.Cookies,
-				Request:    tt.fields.Request,
-			}
-			resp.Compare()
-		})
+
+	resp.Compare()
+
+	if buf.Len() == 0 {
+		t.Fatalf("expected report to be written")
+	}
+	if !bytes.Contains(buf.Bytes(), []byte("Payload: Generic path traversal")) {
+		t.Fatalf("report missing payload description")
 	}
 }
